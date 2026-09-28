@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressa
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import * as Linking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -17,6 +18,9 @@ import { isSupabaseConfigured, requireSupabase } from './lib/supabase';
 const STORAGE_KEY = 'invoxa:workspace:v2';
 const PRE_CLOUD_BACKUP_KEY = 'invoxa:workspace:pre-cloud:v2';
 const LEGACY_CLOUD_OWNER_KEY = 'invoxa:legacy-cloud-owner:v1';
+const INSTALLED_AUTH_CALLBACK_URL = 'invoxa://auth/callback';
+// Expo Go receives an exp:// callback; installed development/store builds use invoxa://.
+const AUTH_CALLBACK_URL = Linking.createURL('auth/callback', { scheme: 'invoxa' });
 const accountStorageKey = (userId: string) => `${STORAGE_KEY}:${userId}`;
 type Tab = 'Home' | 'Invoices' | 'Templates' | 'Business';
 type Preview = { invoice: Invoice; sample: boolean };
@@ -59,6 +63,7 @@ function AppContent() {
   const [currency, setCurrency] = useState('USD');
   const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
+  const handledAuthUrl = useRef('');
 
   async function load() {
     setLoadError('');
@@ -87,6 +92,44 @@ function AppContent() {
       if (!nextSession) { setCloudReady(false); setSyncState('Offline'); }
     });
     return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || Platform.OS === 'web') return;
+    const client = requireSupabase();
+    const handleAuthUrl = async (url: string | null) => {
+      if (!url || (!url.startsWith(AUTH_CALLBACK_URL) && !url.startsWith(INSTALLED_AUTH_CALLBACK_URL)) || handledAuthUrl.current === url) return;
+      handledAuthUrl.current = url;
+      const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
+      const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : '';
+      const params = new URLSearchParams(hash || query);
+      const callbackError = params.get('error_description') ?? params.get('error');
+      if (callbackError) {
+        Alert.alert('Could not confirm email', callbackError.replace(/\+/g, ' '));
+        return;
+      }
+      try {
+        const accessToken = params.get('access_token');
+        const refreshToken = params.get('refresh_token');
+        if (accessToken && refreshToken) {
+          const { error } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+          if (error) throw error;
+          Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
+          return;
+        }
+        const code = params.get('code');
+        if (code) {
+          const { error } = await client.auth.exchangeCodeForSession(code);
+          if (error) throw error;
+          Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
+        }
+      } catch (error) {
+        Alert.alert('Could not finish sign in', errorMessage(error));
+      }
+    };
+    void Linking.getInitialURL().then(handleAuthUrl);
+    const subscription = Linking.addEventListener('url', event => { void handleAuthUrl(event.url); });
+    return () => subscription.remove();
   }, []);
 
   async function useWorkspace(next: Workspace, userId = session?.user.id) {
@@ -289,14 +332,25 @@ function AuthScreen() {
         const { error } = await client.auth.signInWithPassword({ email: cleanEmail, password });
         if (error) throw error;
       } else {
-        const { data, error } = await client.auth.signUp({ email: cleanEmail, password });
+        const { data, error } = await client.auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: AUTH_CALLBACK_URL } });
         if (error) throw error;
-        if (!data.session) Alert.alert('Check your email', 'Open the confirmation message from Supabase, confirm your account, then return here and sign in.');
+        if (!data.session) Alert.alert('Check your email', 'Open the newest confirmation message on this device. It will return you to Invoxa automatically.');
       }
     } catch (error) { Alert.alert(mode === 'Sign in' ? 'Could not sign in' : 'Could not create account', errorMessage(error)); }
     finally { setWorking(false); }
   }
-  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}><StatusBar style="dark" /><KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled"><View style={s.authMark}><Ionicons name="document-text" size={34} color="#fff" /></View><Text style={s.title}>Invoxa</Text><Text style={[s.body, { textAlign: 'center' }]}>Your invoices, payments and business records—securely available across your devices.</Text><View style={s.authCard}><View style={s.wrap}>{(['Sign in', 'Create account'] as const).map(value => <Chip key={value} title={value} active={mode === value} onPress={() => setMode(value)} />)}</View><Field label="Email" value={email} onChange={setEmail} keyboard="email-address" placeholder="you@business.com" /><Field label="Password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" /><Button title={working ? 'Please wait…' : mode} disabled={working} onPress={() => void submit()} /><Text style={s.caption}>Your password is handled by Supabase Auth and is never stored inside your invoice records.</Text></View></ScrollView></KeyboardAvoidingView></SafeAreaView>;
+  async function resendConfirmation() {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { Alert.alert('Enter the email address you registered with'); return; }
+    setWorking(true);
+    try {
+      const { error } = await requireSupabase().auth.resend({ type: 'signup', email: cleanEmail, options: { emailRedirectTo: AUTH_CALLBACK_URL } });
+      if (error) throw error;
+      Alert.alert('Confirmation sent', 'Use the newest email. Older confirmation links may be expired.');
+    } catch (error) { Alert.alert('Could not resend confirmation', errorMessage(error)); }
+    finally { setWorking(false); }
+  }
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}><StatusBar style="dark" /><KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled"><View style={s.authMark}><Ionicons name="document-text" size={34} color="#fff" /></View><Text style={s.title}>Invoxa</Text><Text style={[s.body, { textAlign: 'center' }]}>Your invoices, payments and business records—securely available across your devices.</Text><View style={s.authCard}><View style={s.wrap}>{(['Sign in', 'Create account'] as const).map(value => <Chip key={value} title={value} active={mode === value} onPress={() => setMode(value)} />)}</View><Field label="Email" value={email} onChange={setEmail} keyboard="email-address" placeholder="you@business.com" /><Field label="Password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" /><Button title={working ? 'Please wait…' : mode} disabled={working} onPress={() => void submit()} />{mode === 'Create account' && <Button secondary title="Resend confirmation email" disabled={working} onPress={() => void resendConfirmation()} />}<Text style={s.caption}>Your password is handled by Supabase Auth and is never stored inside your invoice records.</Text></View></ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 
 function BusinessForm({ business, busy, accountEmail, syncState, onSync, onSignOut, onSave, onPro }: { business: Business; busy: boolean; accountEmail: string; syncState: string; onSync: () => void; onSignOut: () => void; onSave: (b: Business) => Promise<void>; onPro: () => void }) {

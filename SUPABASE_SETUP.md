@@ -18,9 +18,13 @@ cache. Do not put a secret key or legacy `service_role` key in the mobile app.
    npx supabase db push
    ```
 
-5. Enable Email under **Authentication > Providers**. Configure production Site
-   URL and redirect URLs before store release. With email confirmation enabled,
-   users confirm in the browser and then return to the app to sign in.
+5. Enable Email under **Authentication > Providers**. In **Authentication > URL
+   Configuration**, add `invoxa://auth/callback` to **Redirect URLs**. While
+   testing in Expo Go, also add `exp://**`; remove that wildcard before release.
+   The app includes the correct development or installed-app redirect in signup
+   and resend requests, then securely creates the session when the confirmation
+   link opens Invoxa. Do not leave the hosted project's Site URL set to
+   `http://localhost:3000` for production.
 
 The initial migration creates businesses, team memberships, customers, invoices,
 invoice items, payments, and expenses. Every exposed table has row-level security.
