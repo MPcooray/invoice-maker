@@ -1,6 +1,6 @@
 # Invoxa
 
-An offline invoice maker built with Expo SDK 54, React Native and TypeScript.
+An account-based invoice maker built with Expo SDK 54, React Native, TypeScript and Supabase.
 
 ## Run
 
@@ -14,17 +14,22 @@ Keep the phone and development computer on the same network. This project curren
 
 ## Working features
 
+- Email/password account creation, sign-in, persisted sessions and sign-out through Supabase Auth. Email confirmation is supported by returning to the app and signing in after confirming.
+- Supabase cloud sync for businesses, invoices, line items, payments and expenses. The first signed-in account can import existing device data; account-specific caches prevent one user's data from being uploaded to another account.
+- Cloud writes complete before the device cache is updated. Invoice details and items save atomically, while server-side RLS limits every record to members of its business.
+- Multiple cloud business profiles with independent invoice sequences. The database allocates invoice numbers atomically so concurrent devices cannot both receive the same number.
+
 - Open a saved invoice in Invoices, record the full payment date/method/reference, and mark it paid. The receipt updates received-income totals once; invoice number and counter stay unchanged.
 - Paid PDFs include a green PAID seal, payment date/method/reference and zero balance. Previously shared PDFs remain unchanged; share the newly generated paid copy.
 - Paid invoices are locked against edits. Correct payment / mark unpaid confirms removal of the receipt before reopening. Duplicating a paid invoice creates an unpaid draft without copying the payment.
 - Recorded-payments summaries use payment dates, include tax received, and keep recorded expenses separate. Older paid invoices without payment dates remain readable and are flagged for completion instead of being assigned invented dates. Partial payments and payment processing are not implemented.
 
-- Multiple local business profiles with isolated invoices, templates, expenses, counters and reports; switch/add using the business selector. Separate staff logins remain pending.
+- Multiple business profiles with isolated invoices, templates, expenses, counters and reports; switch/add using the business selector. The database supports owner/admin/staff memberships; an invitation UI remains pending.
 - Automatic invoice numbers 001, 002, 003 per business, assigned on save. Editing retains numbers; deleting never rewinds the counter. Existing legacy invoice numbers are preserved.
 - Record/edit/delete expenses from Home. Profit/loss uses sent and paid invoice revenue after discounts, excluding sales tax, less recorded costs. Filter all time, this month or this year, per currency, through today. This is an invoice-date summary, not full accounting or cash-flow reporting.
 - Existing version-1 data migrates into the first business profile. The original storage key remains untouched as a migration backup.
 
-- Local persistence using AsyncStorage, loaded before the app accepts writes; failed writes show an error and do not replace in-memory records.
+- Account-scoped AsyncStorage caching, loaded before the app accepts writes; failed cloud writes show an error and do not replace in-memory records.
 - Empty first-run dashboard, real totals grouped by currency, and current dates.
 - Business profile, bank/payment instructions and eight currencies including LKR.
 - Create, edit, duplicate and delete invoices; duplicate numbers are rejected and deletion requires confirmation.
@@ -41,7 +46,7 @@ Keep the phone and development computer on the same network. This project curren
 
 Subscriptions are unavailable; there is no fake purchase or local Pro toggle. Store products, RevenueCat verification, restore purchases and server entitlement enforcement require the real billing integration and development builds. Pro samples are visibly labeled and use sample information only.
 
-Authentication, cloud backup/sync, separate customer/product catalogs, logo/signature uploads, recurring invoices, automated reminders and invoice payment gateways are not implemented. Local records are lost if app storage is cleared or the app is uninstalled. Share PDFs for an external copy. This version does not impose a monthly invoice quota.
+Team invitation screens, separate customer/product catalogs, logo/signature uploads, recurring invoices, automated reminders and invoice payment gateways are not implemented. This version does not impose a monthly invoice quota.
 
 ## Validation
 
@@ -55,12 +60,13 @@ Tests cover monetary rounding, validation, status rules, number collisions, stor
 
 Manual device smoke test:
 
-1. Save Business details and choose LKR.
+1. Create an account, confirm the email if requested, sign in, and add a business using LKR.
 2. Create an invoice with two items, a discount, tax, dates and payment instructions.
-3. Save; force-close and reopen the app. Confirm the saved invoice and business details remain.
+3. Save; force-close and reopen the app. Confirm the session, invoice and business details remain.
 4. Edit the invoice, duplicate it, search for it, and mark the original Sent/Paid. Confirm dashboard totals.
-5. Preview and share a PDF to Files, email or WhatsApp. Inspect the saved PDF.
-6. Preview all three free layouts and the labeled Pro samples. Confirm Pro cannot be activated.
-7. Delete the duplicate after confirming; ensure the original remains.
+5. Sign in on a second device and confirm the same cloud records and invoice numbers appear.
+6. Preview and share a PDF to Files, email or WhatsApp. Inspect the saved PDF.
+7. Preview all three free layouts and the labeled Pro samples. Confirm Pro cannot be activated.
+8. Delete the duplicate after confirming; ensure the original remains.
 
-Source: `src/domain.ts` (models/calculations), `src/document.ts` (HTML templates), `src/InvoiceApp.tsx` (mobile UI/storage/PDF workflow).
+Source: `src/domain.ts` (models/calculations), `src/cloud.ts` (Supabase mapping/sync), `src/document.ts` (HTML templates), `src/InvoiceApp.tsx` (auth/mobile UI/cache/PDF workflow).

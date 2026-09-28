@@ -445,6 +445,47 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      save_invoice: {
+        Args: {
+          invoice_payload: Json
+          item_payload: Json
+          target_business_id: string
+          target_invoice_id: string
+        }
+        Returns: {
+          business_address: string
+          business_email: string
+          business_id: string
+          business_name: string
+          created_at: string
+          currency: string
+          customer_address: string
+          customer_email: string
+          customer_id: string | null
+          customer_name: string
+          discount_bps: number
+          discount_minor: number
+          due_date: string
+          id: string
+          invoice_number: number
+          issue_date: string
+          notes: string
+          payment_details: string
+          status: Database["public"]["Enums"]["invoice_status"]
+          subtotal_minor: number
+          tax_bps: number
+          tax_minor: number
+          template_id: string
+          total_minor: number
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "invoices"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
     }
     Enums: {
       business_role: "owner" | "admin" | "staff"
