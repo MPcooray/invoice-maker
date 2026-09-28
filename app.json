@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Invoxa",
+    "slug": "invoxa",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.invoxa.app" },
+    "android": { "package": "com.invoxa.app" }
+  }
+}
