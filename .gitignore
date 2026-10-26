@@ -6,6 +6,7 @@ web-build/
 .DS_Store
 .test-build/
 tmp/
+builds/*.apk
 .env*
 !.env.example
 supabase/.temp/
