@@ -6,7 +6,17 @@
     "version": "1.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "ios": { "supportsTablet": true, "bundleIdentifier": "com.invoxa.app", "buildNumber": "2" },
-    "android": { "package": "com.invoxa.app", "versionCode": 2 }
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.invoxa.app",
+      "buildNumber": "2"
+    },
+    "android": {
+      "package": "com.invoxa.app",
+      "versionCode": 2
+    },
+    "plugins": [
+      "expo-web-browser"
+    ]
   }
 }

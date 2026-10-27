@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -30,6 +31,45 @@ type Tab = 'Home' | 'Invoices' | 'Templates' | 'Business';
 type Preview = { invoice: Invoice; sample: boolean };
 const colors: Record<string, string> = { Draft: '#77727F', Sent: '#2563EB', Paid: '#15803D', Overdue: '#C02642' };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
+WebBrowser.maybeCompleteAuthSession();
+
+function authCallbackParams(url: string) {
+  const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
+  const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : '';
+  return new URLSearchParams([query, hash].filter(Boolean).join('&'));
+}
+
+const authCallbackTasks = new Map<string, Promise<{ recovery: boolean; oauth: boolean }>>();
+function finishAuthCallback(url: string): Promise<{ recovery: boolean; oauth: boolean }> {
+  const existing = authCallbackTasks.get(url);
+  if (existing) return existing;
+  const task = (async () => {
+    const params = authCallbackParams(url);
+    const recovery = params.get('type') === 'recovery';
+    const oauth = !params.get('type');
+    const callbackError = params.get('error_description') ?? params.get('error');
+    if (callbackError) throw new Error(callbackError.replace(/\+/g, ' '));
+
+    const client = requireSupabase();
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    if (accessToken && refreshToken) {
+      const { error } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (error) throw error;
+      return { recovery, oauth };
+    }
+    const code = params.get('code');
+    if (code) {
+      const { error } = await client.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+      return { recovery, oauth };
+    }
+    throw new Error('The sign-in callback did not contain a valid session.');
+  })();
+  authCallbackTasks.set(url, task);
+  void task.catch(() => authCallbackTasks.delete(url));
+  return task;
+}
 
 export default function InvoiceApp() { return <SafeAreaProvider><AppContent /></SafeAreaProvider>; }
 
@@ -42,6 +82,7 @@ function AppContent() {
   const [loaded, setLoaded] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
+  const sessionUserId = useRef<string | null>(null);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudError, setCloudError] = useState('');
@@ -102,9 +143,17 @@ function AppContent() {
     const client = requireSupabase();
     void client.auth.getSession().then(({ data, error }) => {
       if (error) setCloudError(error.message);
+      sessionUserId.current = data.session?.user.id ?? null;
       setSession(data.session); setAuthReady(true);
     });
     const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
+      const nextUserId = nextSession?.user.id ?? null;
+      if (sessionUserId.current !== nextUserId) {
+        setCloudReady(false);
+        setCloudError('');
+        setSyncState(nextSession ? 'Syncing…' : 'Offline');
+      }
+      sessionUserId.current = nextUserId;
       setSession(nextSession); setAuthReady(true);
       if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
       if (!nextSession) { setCloudReady(false); setSyncState('Offline'); }
@@ -114,36 +163,13 @@ function AppContent() {
 
   useEffect(() => {
     if (!isSupabaseConfigured || Platform.OS === 'web') return;
-    const client = requireSupabase();
     const handleAuthUrl = async (url: string | null) => {
       if (!url || (!url.startsWith(AUTH_CALLBACK_URL) && !url.startsWith(INSTALLED_AUTH_CALLBACK_URL)) || handledAuthUrl.current === url) return;
       handledAuthUrl.current = url;
-      const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
-      const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : '';
-      const params = new URLSearchParams([query, hash].filter(Boolean).join('&'));
-      const isRecovery = params.get('type') === 'recovery';
-      const callbackError = params.get('error_description') ?? params.get('error');
-      if (callbackError) {
-        Alert.alert(isRecovery ? 'Could not open password reset' : 'Could not confirm email', callbackError.replace(/\+/g, ' '));
-        return;
-      }
       try {
-        const accessToken = params.get('access_token');
-        const refreshToken = params.get('refresh_token');
-        if (accessToken && refreshToken) {
-          const { error } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-          if (error) throw error;
-          if (isRecovery) setPasswordRecovery(true);
-          else Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
-          return;
-        }
-        const code = params.get('code');
-        if (code) {
-          const { error } = await client.auth.exchangeCodeForSession(code);
-          if (error) throw error;
-          if (isRecovery) setPasswordRecovery(true);
-          else Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
-        }
+        const result = await finishAuthCallback(url);
+        if (result.recovery) setPasswordRecovery(true);
+        else if (!result.oauth) Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
       } catch (error) {
         Alert.alert('Could not finish sign in', errorMessage(error));
       }
@@ -159,28 +185,42 @@ function AppContent() {
     setCurrency(activeProfile(next).data.business.currency);
   }
 
-  async function connectCloud() {
-    if (!session || !loaded) return;
+  async function connectCloud(targetSession: Session | null = session) {
+    if (!targetSession || !loaded) return;
+    const targetUserId = targetSession.user.id;
     setBusy(true); setCloudError(''); setSyncState('Syncing…');
     try {
       const remote = await loadCloudWorkspace(workspaceRef.current.activeId);
       let next: Workspace;
       if (remote) {
-        const cached = await AsyncStorage.getItem(accountStorageKey(session.user.id));
-        if (cached) await AsyncStorage.setItem(`${PRE_CLOUD_BACKUP_KEY}:${session.user.id}`, cached);
+        const cached = await AsyncStorage.getItem(accountStorageKey(targetUserId));
+        if (cached) await AsyncStorage.setItem(`${PRE_CLOUD_BACKUP_KEY}:${targetUserId}`, cached);
         next = remote;
       } else {
-        const cached = await AsyncStorage.getItem(accountStorageKey(session.user.id));
+        const cached = await AsyncStorage.getItem(accountStorageKey(targetUserId));
         const legacyOwner = await AsyncStorage.getItem(LEGACY_CLOUD_OWNER_KEY);
         const seed = cached ? decodeWorkspace(cached) : legacyOwner ? createWorkspace() : workspaceRef.current;
-        next = await syncCloudWorkspace(emptyCloudBaseline(), seed, session.user);
-        if (!cached && !legacyOwner) await AsyncStorage.setItem(LEGACY_CLOUD_OWNER_KEY, session.user.id);
+        next = await syncCloudWorkspace(emptyCloudBaseline(), seed, targetSession.user);
+        if (!cached && !legacyOwner) await AsyncStorage.setItem(LEGACY_CLOUD_OWNER_KEY, targetUserId);
       }
-      await useWorkspace(next, session.user.id); setCloudReady(true); setSyncState('Synced');
-    } catch (error) { setCloudError(errorMessage(error)); setCloudReady(false); setSyncState('Offline'); }
-    finally { setBusy(false); }
+      // Ignore a response that belongs to an account which signed out or was replaced
+      // while the network request was running.
+      if (sessionUserId.current !== targetUserId) return;
+      await useWorkspace(next, targetUserId); setCloudReady(true); setSyncState('Synced');
+    } catch (error) {
+      if (sessionUserId.current === targetUserId) { setCloudError(errorMessage(error)); setCloudReady(false); setSyncState('Offline'); }
+    } finally { if (sessionUserId.current === targetUserId) setBusy(false); }
   }
-  useEffect(() => { if (loaded && authReady && session && !passwordRecovery) void connectCloud(); }, [loaded, authReady, session?.user.id, passwordRecovery]);
+  // Use the complete session as a dependency. A Google sign-in can refresh the
+  // session for the same user id, and that still needs an immediate cloud load.
+  useEffect(() => { if (loaded && authReady && session && !passwordRecovery) void connectCloud(session); }, [loaded, authReady, session, passwordRecovery]);
+  // Refresh automatically when the app returns from the Google browser or from
+  // the background. The Sync button remains only as a recovery option.
+  useEffect(() => {
+    if (!loaded || !session || passwordRecovery) return;
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') void connectCloud(session); });
+    return () => listener.remove();
+  }, [loaded, session, passwordRecovery]);
 
   async function refreshExtras() {
     if (!cloudReady || !uuidPattern.test(workspaceRef.current.activeId)) return;
@@ -402,7 +442,39 @@ function AuthScreen() {
     } catch (error) { Alert.alert('Could not send password reset', errorMessage(error)); }
     finally { setWorking(false); }
   }
-  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}><StatusBar style="dark" /><KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled"><View style={s.authMark}><Ionicons name="document-text" size={34} color="#fff" /></View><Text style={s.title}>Invoxa</Text><Text style={[s.body, { textAlign: 'center' }]}>Your invoices, payments and business records—securely available across your devices.</Text><View style={s.authCard}><View style={s.wrap}>{(['Sign in', 'Create account'] as const).map(value => <Chip key={value} title={value} active={mode === value} onPress={() => setMode(value)} />)}</View><Field label="Email" value={email} onChange={setEmail} keyboard="email-address" placeholder="you@business.com" /><Field label="Password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" /><Button title={working ? 'Please wait…' : mode} disabled={working} onPress={() => void submit()} />{mode === 'Sign in' && <Button secondary title="Forgot password?" disabled={working} onPress={() => void requestPasswordReset()} />}{mode === 'Create account' && <Button secondary title="Resend confirmation email" disabled={working} onPress={() => void resendConfirmation()} />}<Text style={s.caption}>Your password is handled by Supabase Auth and is never stored inside your invoice records.</Text></View></ScrollView></KeyboardAvoidingView></SafeAreaView>;
+  async function signInWithGoogle() {
+    setWorking(true);
+    try {
+      const { data, error } = await requireSupabase().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: AUTH_CALLBACK_URL, skipBrowserRedirect: true } });
+      if (error) throw error;
+      if (!data.url) throw new Error('Google sign-in could not be opened.');
+      const result = await WebBrowser.openAuthSessionAsync(data.url, AUTH_CALLBACK_URL);
+      if (result.type === 'success') await finishAuthCallback(result.url);
+      else if (result.type !== 'cancel' && result.type !== 'dismiss') throw new Error('Google sign-in did not finish.');
+    } catch (error) { Alert.alert('Could not sign in with Google', errorMessage(error)); }
+    finally { setWorking(false); }
+  }
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}>
+    <StatusBar style="dark" />
+    <KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled">
+        <View style={s.authMark}><Ionicons name="document-text" size={34} color="#fff" /></View>
+        <Text style={s.title}>Invoxa</Text>
+        <Text style={[s.body, { textAlign: 'center' }]}>Your invoices, payments and business records—securely available across your devices.</Text>
+        <View style={s.authCard}>
+          <View style={s.wrap}>{(['Sign in', 'Create account'] as const).map(value => <Chip key={value} title={value} active={mode === value} onPress={() => setMode(value)} />)}</View>
+          <Field label="Email" value={email} onChange={setEmail} keyboard="email-address" placeholder="you@business.com" />
+          <Field label="Password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" />
+          <Button title={working ? 'Please wait…' : mode} disabled={working} onPress={() => void submit()} />
+          {mode === 'Sign in' && <Button secondary title="Forgot password?" disabled={working} onPress={() => void requestPasswordReset()} />}
+          {mode === 'Create account' && <Button secondary title="Resend confirmation email" disabled={working} onPress={() => void resendConfirmation()} />}
+          <Text style={[s.eyebrow, { textAlign: 'center', marginVertical: 10 }]}>OR</Text>
+          <Button secondary title={working ? 'Please wait…' : mode === 'Sign in' ? 'Sign in with Google' : 'Create account with Google'} disabled={working} onPress={() => void signInWithGoogle()} />
+          <Text style={s.caption}>Google sign-in and passwords are handled by Supabase Auth. Authentication secrets are never stored inside your invoice records.</Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
 }
 
 function PasswordRecoveryScreen({ onFinished }: { onFinished: () => void }) {

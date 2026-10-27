@@ -26,6 +26,31 @@ cache. Do not put a secret key or legacy `service_role` key in the mobile app.
    link opens Invoxa. Do not leave the hosted project's Site URL set to
    `http://localhost:3000` for production.
 
+## Google sign-in
+
+The mobile Google OAuth button is implemented with Supabase Auth and Expo's
+system-browser session. To activate it:
+
+1. In Google Auth Platform, configure Branding, Audience and the `openid`,
+   `userinfo.email`, and `userinfo.profile` scopes.
+2. Create a **Web application** OAuth client. Add
+   `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback` as its authorized
+   redirect URI. Copy its client ID and secret.
+3. For Android release testing, also create an **Android** OAuth client for
+   package `com.invoxa.app` using the SHA-1 fingerprint of each signing key
+   used for development, EAS/Play testing and production.
+4. In **Supabase > Authentication > Providers > Google**, enable Google. Add
+   the web client ID first, then any Android client IDs, and add the web client
+   secret.
+5. In **Supabase > Authentication > URL Configuration**, keep
+   `invoxa://auth/callback` in Additional Redirect URLs. `exp://**` may be used
+   only while testing with Expo Go and should be removed before release.
+
+Google sign-in identifies an account by its verified identity. Using a
+different Google email creates a different Invoxa account and will not expose
+another account's businesses; share a business through Team invitations when
+two accounts need access.
+
 The migrations create businesses, team memberships and invitations, customer and
 product catalogs, invoices, invoice items, payments, and expenses. Every exposed table has row-level security.
 Invoice numbers are allocated atomically per business, so concurrent devices cannot
