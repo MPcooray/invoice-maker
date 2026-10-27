@@ -14,6 +14,53 @@ export type Database = {
   }
   public: {
     Tables: {
+      business_invitations: {
+        Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          business_id: string
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string
+          role: Database["public"]["Enums"]["business_role"]
+          token: string
+        }
+        Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          business_id: string
+          created_at?: string
+          email: string
+          expires_at?: string
+          id?: string
+          invited_by: string
+          role: Database["public"]["Enums"]["business_role"]
+          token?: string
+        }
+        Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          business_id?: string
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string
+          role?: Database["public"]["Enums"]["business_role"]
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_invitations_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       business_members: {
         Row: {
           business_id: string
@@ -357,11 +404,70 @@ export type Database = {
           },
         ]
       }
+      products: {
+        Row: {
+          active: boolean
+          business_id: string
+          created_at: string
+          currency: string
+          description: string
+          id: string
+          name: string
+          unit_price_minor: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          business_id: string
+          created_at?: string
+          currency: string
+          description?: string
+          id?: string
+          name: string
+          unit_price_minor?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          business_id?: string
+          created_at?: string
+          currency?: string
+          description?: string
+          id?: string
+          name?: string
+          unit_price_minor?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "products_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      accept_business_invitation: {
+        Args: { invite_token: string }
+        Returns: {
+          address: string
+          created_at: string
+          currency: string
+          default_template_id: string
+          email: string
+          id: string
+          name: string
+          next_invoice_number: number
+          payment_details: string
+          updated_at: string
+        }
+      }
       create_business: {
         Args: { business_currency?: string; business_name: string }
         Returns: {
@@ -382,6 +488,23 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      create_business_invitation: {
+        Args: {
+          invite_email: string
+          invite_role?: Database["public"]["Enums"]["business_role"]
+          target_business_id: string
+        }
+        Returns: Database["public"]["Tables"]["business_invitations"]["Row"]
+      }
+      list_business_members: {
+        Args: { target_business_id: string }
+        Returns: {
+          email: string
+          joined_at: string
+          role: Database["public"]["Enums"]["business_role"]
+          user_id: string
+        }[]
       }
       record_invoice_payment: {
         Args: {

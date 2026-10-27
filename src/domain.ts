@@ -9,16 +9,16 @@ export type Invoice = {
 };
 export type Data = { version: 1; invoices: Invoice[]; business: Business; nextNumber: number; templateId: string };
 export const templates = [
-  { id: 'simple', name: 'Simple', pro: false, accent: '#7254E8', subtitle: 'A clean everyday classic' },
-  { id: 'modern', name: 'Modern', pro: false, accent: '#2563EB', subtitle: 'A bold colored header' },
-  { id: 'professional', name: 'Professional', pro: false, accent: '#0F766E', subtitle: 'Structured business layout' },
-  { id: 'minimal', name: 'Minimal', pro: true, accent: '#252525', subtitle: 'Quiet typography, fine rules' },
-  { id: 'elegant', name: 'Elegant', pro: true, accent: '#927044', subtitle: 'Serif type and warm details' },
-  { id: 'corporate', name: 'Corporate', pro: true, accent: '#193B65', subtitle: 'Formal and authoritative' },
-  { id: 'creative', name: 'Creative', pro: true, accent: '#C65B23', subtitle: 'Playful rounded details' },
-  { id: 'bold', name: 'Bold', pro: true, accent: '#BE2349', subtitle: 'Oversized statement heading' },
-  { id: 'service', name: 'Service', pro: true, accent: '#087E96', subtitle: 'Built around your services' },
-  { id: 'product', name: 'Product', pro: true, accent: '#397342', subtitle: 'Numbered product rows' },
+  { id: 'simple', name: 'Simple', pro: false, accent: '#7254E8', subtitle: 'Classic letter, one accent bar' },
+  { id: 'modern', name: 'Modern', pro: false, accent: '#2563EB', subtitle: 'Color header and date chips' },
+  { id: 'professional', name: 'Professional', pro: false, accent: '#0F766E', subtitle: 'Ruled letterhead and info strip' },
+  { id: 'minimal', name: 'Minimal', pro: true, accent: '#252525', subtitle: 'Editorial number, open space' },
+  { id: 'elegant', name: 'Elegant', pro: true, accent: '#927044', subtitle: 'Centered serif invitation' },
+  { id: 'corporate', name: 'Corporate', pro: true, accent: '#193B65', subtitle: 'Navy band and boxed totals' },
+  { id: 'creative', name: 'Creative', pro: true, accent: '#C65B23', subtitle: 'Warm cards and a round total' },
+  { id: 'bold', name: 'Bold', pro: true, accent: '#BE2349', subtitle: 'Giant title and a full-width total' },
+  { id: 'service', name: 'Service', pro: true, accent: '#087E96', subtitle: 'Each service on its own row' },
+  { id: 'product', name: 'Product', pro: true, accent: '#397342', subtitle: 'Numbered goods sheet' },
 ] as const;
 export const initialData: Data = { version: 1, invoices: [], business: { name: '', email: '', address: '', paymentDetails: '', currency: 'USD' }, nextNumber: 1, templateId: 'simple' };
 export const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -77,7 +77,9 @@ export function decodeData(raw: string): Data {
   const value = JSON.parse(raw) as Data;
   const strings = (object: unknown, keys: string[]): boolean => !!object && typeof object === 'object' && keys.every(k => typeof (object as Record<string, unknown>)[k] === 'string');
   const businessValid = (b: unknown): b is Business => strings(b, ['name', 'email', 'address', 'paymentDetails', 'currency']) && ['USD', 'LKR', 'EUR', 'GBP', 'AUD', 'CAD', 'INR', 'AED'].includes((b as Business).currency);
-  if (!value || value.version !== 1 || !Array.isArray(value.invoices) || !Number.isSafeInteger(value.nextNumber) || value.nextNumber < 1 || !businessValid(value.business) || !templates.some(t => t.id === value.templateId && !t.pro)) throw new Error('Stored data has an unsupported format.');
+  // Premium access controls choosing/exporting a template, not reading valid
+  // data that was already saved while the account had Pro access.
+  if (!value || value.version !== 1 || !Array.isArray(value.invoices) || !Number.isSafeInteger(value.nextNumber) || value.nextNumber < 1 || !businessValid(value.business) || !templates.some(t => t.id === value.templateId)) throw new Error('Stored data has an unsupported format.');
   const ids = new Set<string>();
   for (const i of value.invoices) {
     if (!strings(i, ['id', 'number', 'client', 'clientEmail', 'clientAddress', 'issueDate', 'dueDate', 'tax', 'discount', 'notes', 'templateId', 'status', 'createdAt', 'updatedAt']) || !businessValid(i.business) || !Array.isArray(i.items) || !i.items.every(item => strings(item, ['id', 'description', 'quantity', 'rate'])) || ids.has(i.id) || !['Draft', 'Sent', 'Paid'].includes(i.status) || validate(i) || !templates.some(t => t.id === i.templateId)) throw new Error('Stored invoice data could not be validated.');
