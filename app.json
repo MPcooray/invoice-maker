@@ -3,10 +3,10 @@
     "name": "Invoxa",
     "slug": "invoxa",
     "scheme": "invoxa",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "ios": { "supportsTablet": true, "bundleIdentifier": "com.invoxa.app" },
-    "android": { "package": "com.invoxa.app" }
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.invoxa.app", "buildNumber": "2" },
+    "android": { "package": "com.invoxa.app", "versionCode": 2 }
   }
 }
