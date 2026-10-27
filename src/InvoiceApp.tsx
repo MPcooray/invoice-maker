@@ -14,6 +14,7 @@ import { invoiceHtml } from './document';
 import { Workspace, Expense, activeProfile, createProfile, createWorkspace, decodeWorkspace, profitLoss, saveRecord, updateProfile, validateExpense, recordPayment, reopenInvoice, cashSummary } from './workspace';
 import { emptyCloudBaseline, loadCloudWorkspace, syncCloudWorkspace } from './cloud';
 import { isSupabaseConfigured, requireSupabase } from './lib/supabase';
+import { isValidEmail, normalizeEmail, passwordResetIssue } from './auth';
 
 const STORAGE_KEY = 'invoxa:workspace:v2';
 const PRE_CLOUD_BACKUP_KEY = 'invoxa:workspace:pre-cloud:v2';
@@ -38,6 +39,7 @@ function AppContent() {
   const [loaded, setLoaded] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudError, setCloudError] = useState('');
   const [syncState, setSyncState] = useState<'Synced' | 'Syncing…' | 'Offline'>('Offline');
@@ -87,8 +89,9 @@ function AppContent() {
       if (error) setCloudError(error.message);
       setSession(data.session); setAuthReady(true);
     });
-    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = client.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession); setAuthReady(true);
+      if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
       if (!nextSession) { setCloudReady(false); setSyncState('Offline'); }
     });
     return () => listener.subscription.unsubscribe();
@@ -102,10 +105,11 @@ function AppContent() {
       handledAuthUrl.current = url;
       const query = url.includes('?') ? url.slice(url.indexOf('?') + 1).split('#')[0] : '';
       const hash = url.includes('#') ? url.slice(url.indexOf('#') + 1) : '';
-      const params = new URLSearchParams(hash || query);
+      const params = new URLSearchParams([query, hash].filter(Boolean).join('&'));
+      const isRecovery = params.get('type') === 'recovery';
       const callbackError = params.get('error_description') ?? params.get('error');
       if (callbackError) {
-        Alert.alert('Could not confirm email', callbackError.replace(/\+/g, ' '));
+        Alert.alert(isRecovery ? 'Could not open password reset' : 'Could not confirm email', callbackError.replace(/\+/g, ' '));
         return;
       }
       try {
@@ -114,14 +118,16 @@ function AppContent() {
         if (accessToken && refreshToken) {
           const { error } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
           if (error) throw error;
-          Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
+          if (isRecovery) setPasswordRecovery(true);
+          else Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
           return;
         }
         const code = params.get('code');
         if (code) {
           const { error } = await client.auth.exchangeCodeForSession(code);
           if (error) throw error;
-          Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
+          if (isRecovery) setPasswordRecovery(true);
+          else Alert.alert('Email confirmed', 'Your Invoxa account is ready.');
         }
       } catch (error) {
         Alert.alert('Could not finish sign in', errorMessage(error));
@@ -159,7 +165,7 @@ function AppContent() {
     } catch (error) { setCloudError(errorMessage(error)); setCloudReady(false); setSyncState('Offline'); }
     finally { setBusy(false); }
   }
-  useEffect(() => { if (loaded && authReady && session) void connectCloud(); }, [loaded, authReady, session?.user.id]);
+  useEffect(() => { if (loaded && authReady && session && !passwordRecovery) void connectCloud(); }, [loaded, authReady, session?.user.id, passwordRecovery]);
 
   async function persist(update: (previous: Data) => Data): Promise<boolean> {
     const id = workspaceRef.current.activeId;
@@ -221,6 +227,7 @@ function AppContent() {
 
   if (!loaded || !authReady) return <SafeAreaView style={s.center}>{loadError ? <><Text style={s.body}>{loadError}</Text><Button title="Retry loading" onPress={() => void load()} /></> : <><ActivityIndicator color="#7254E8" /><Text style={s.body}>Opening your invoices…</Text></>}</SafeAreaView>;
   if (!isSupabaseConfigured) return <SafeAreaView style={s.center}><Ionicons name="cloud-offline-outline" size={44} color="#7254E8" /><Text style={s.title}>Cloud setup required</Text><Text style={[s.body, { textAlign: 'center' }]}>Add the Supabase project URL and publishable key to the app environment, then restart Expo.</Text></SafeAreaView>;
+  if (passwordRecovery) return <PasswordRecoveryScreen onFinished={() => { setPasswordRecovery(false); setSession(null); setCloudReady(false); setSyncState('Offline'); }} />;
   if (!session) return <AuthScreen />;
   if (!cloudReady) return <SafeAreaView style={s.center}><Ionicons name="cloud-offline-outline" size={44} color="#7254E8" /><Text style={s.title}>Could not open cloud data</Text><Text style={[s.body, { textAlign: 'center' }]}>{cloudError || 'Connecting securely to Supabase…'}</Text>{cloudError ? <><Button title="Retry sync" onPress={() => void connectCloud()} /><Button secondary title="Sign out" onPress={() => void requireSupabase().auth.signOut()} /></> : <ActivityIndicator color="#7254E8" />}</SafeAreaView>;
 
@@ -322,8 +329,8 @@ function AuthScreen() {
   const [mode, setMode] = useState<'Sign in' | 'Create account'>('Sign in');
   const [working, setWorking] = useState(false);
   async function submit() {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { Alert.alert('Check your email address'); return; }
+    const cleanEmail = normalizeEmail(email);
+    if (!isValidEmail(cleanEmail)) { Alert.alert('Check your email address'); return; }
     if (password.length < 6) { Alert.alert('Password too short', 'Use at least 6 characters.'); return; }
     setWorking(true);
     try {
@@ -340,8 +347,8 @@ function AuthScreen() {
     finally { setWorking(false); }
   }
   async function resendConfirmation() {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { Alert.alert('Enter the email address you registered with'); return; }
+    const cleanEmail = normalizeEmail(email);
+    if (!isValidEmail(cleanEmail)) { Alert.alert('Enter the email address you registered with'); return; }
     setWorking(true);
     try {
       const { error } = await requireSupabase().auth.resend({ type: 'signup', email: cleanEmail, options: { emailRedirectTo: AUTH_CALLBACK_URL } });
@@ -350,7 +357,44 @@ function AuthScreen() {
     } catch (error) { Alert.alert('Could not resend confirmation', errorMessage(error)); }
     finally { setWorking(false); }
   }
-  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}><StatusBar style="dark" /><KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled"><View style={s.authMark}><Ionicons name="document-text" size={34} color="#fff" /></View><Text style={s.title}>Invoxa</Text><Text style={[s.body, { textAlign: 'center' }]}>Your invoices, payments and business records—securely available across your devices.</Text><View style={s.authCard}><View style={s.wrap}>{(['Sign in', 'Create account'] as const).map(value => <Chip key={value} title={value} active={mode === value} onPress={() => setMode(value)} />)}</View><Field label="Email" value={email} onChange={setEmail} keyboard="email-address" placeholder="you@business.com" /><Field label="Password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" /><Button title={working ? 'Please wait…' : mode} disabled={working} onPress={() => void submit()} />{mode === 'Create account' && <Button secondary title="Resend confirmation email" disabled={working} onPress={() => void resendConfirmation()} />}<Text style={s.caption}>Your password is handled by Supabase Auth and is never stored inside your invoice records.</Text></View></ScrollView></KeyboardAvoidingView></SafeAreaView>;
+  async function requestPasswordReset() {
+    const cleanEmail = normalizeEmail(email);
+    if (!isValidEmail(cleanEmail)) { Alert.alert('Enter the email address you registered with'); return; }
+    setWorking(true);
+    try {
+      const { error } = await requireSupabase().auth.resetPasswordForEmail(cleanEmail, { redirectTo: AUTH_CALLBACK_URL });
+      if (error) throw error;
+      Alert.alert('Check your email', 'If an Invoxa account exists for that address, a password-reset link is on its way. Open the newest email on this Android device.');
+    } catch (error) { Alert.alert('Could not send password reset', errorMessage(error)); }
+    finally { setWorking(false); }
+  }
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}><StatusBar style="dark" /><KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled"><View style={s.authMark}><Ionicons name="document-text" size={34} color="#fff" /></View><Text style={s.title}>Invoxa</Text><Text style={[s.body, { textAlign: 'center' }]}>Your invoices, payments and business records—securely available across your devices.</Text><View style={s.authCard}><View style={s.wrap}>{(['Sign in', 'Create account'] as const).map(value => <Chip key={value} title={value} active={mode === value} onPress={() => setMode(value)} />)}</View><Field label="Email" value={email} onChange={setEmail} keyboard="email-address" placeholder="you@business.com" /><Field label="Password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" /><Button title={working ? 'Please wait…' : mode} disabled={working} onPress={() => void submit()} />{mode === 'Sign in' && <Button secondary title="Forgot password?" disabled={working} onPress={() => void requestPasswordReset()} />}{mode === 'Create account' && <Button secondary title="Resend confirmation email" disabled={working} onPress={() => void resendConfirmation()} />}<Text style={s.caption}>Your password is handled by Supabase Auth and is never stored inside your invoice records.</Text></View></ScrollView></KeyboardAvoidingView></SafeAreaView>;
+}
+
+function PasswordRecoveryScreen({ onFinished }: { onFinished: () => void }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [working, setWorking] = useState(false);
+  async function savePassword() {
+    const issue = passwordResetIssue(password, confirmation);
+    if (issue) { Alert.alert('Check your new password', issue); return; }
+    setWorking(true);
+    try {
+      const client = requireSupabase();
+      const { error } = await client.auth.updateUser({ password });
+      if (error) throw error;
+      await client.auth.signOut({ scope: 'local' });
+      onFinished();
+      Alert.alert('Password changed', 'Sign in with your new password.');
+    } catch (error) { Alert.alert('Could not change password', errorMessage(error)); }
+    finally { setWorking(false); }
+  }
+  async function cancel() {
+    setWorking(true);
+    try { await requireSupabase().auth.signOut({ scope: 'local' }); }
+    finally { setWorking(false); onFinished(); }
+  }
+  return <SafeAreaView style={s.safe} edges={['top', 'bottom', 'left', 'right']}><StatusBar style="dark" /><KeyboardAvoidingView style={s.authWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authContent} keyboardShouldPersistTaps="handled"><View style={s.authMark}><Ionicons name="key" size={34} color="#fff" /></View><Text style={s.title}>Create a new password</Text><Text style={[s.body, { textAlign: 'center' }]}>Choose a password you have not used before. You will sign in again after it is changed.</Text><View style={s.authCard}><Field label="New password" value={password} onChange={setPassword} secure placeholder="At least 6 characters" /><Field label="Confirm new password" value={confirmation} onChange={setConfirmation} secure placeholder="Type it again" /><Button title={working ? 'Saving…' : 'Change password'} disabled={working} onPress={() => void savePassword()} /><Button secondary title="Cancel and return to sign in" disabled={working} onPress={() => void cancel()} /><Text style={s.caption}>For your security, the reset link is temporary and can only be used to create a new password.</Text></View></ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 
 function BusinessForm({ business, busy, accountEmail, syncState, onSync, onSignOut, onSave, onPro }: { business: Business; busy: boolean; accountEmail: string; syncState: string; onSync: () => void; onSignOut: () => void; onSave: (b: Business) => Promise<void>; onPro: () => void }) {
