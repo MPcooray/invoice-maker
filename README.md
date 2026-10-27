@@ -14,7 +14,7 @@ Keep the phone and development computer on the same network. This project curren
 
 ## Working features
 
-- Email/password account creation, sign-in, persisted sessions and sign-out through Supabase Auth. Email confirmation is supported by returning to the app and signing in after confirming.
+- Email/password and Google OAuth account creation/sign-in, persisted sessions and sign-out through Supabase Auth. Email confirmation and OAuth return securely through the app callback.
 - Supabase cloud sync for businesses, invoices, line items, payments and expenses. The first signed-in account can import existing device data; account-specific caches prevent one user's data from being uploaded to another account.
 - Cloud writes complete before the device cache is updated. Invoice details and items save atomically, while server-side RLS limits every record to members of its business.
 - Multiple cloud business profiles with independent invoice sequences. The database allocates invoice numbers atomically so concurrent devices cannot both receive the same number.
