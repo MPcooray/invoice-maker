@@ -26,8 +26,8 @@ cache. Do not put a secret key or legacy `service_role` key in the mobile app.
    link opens Invoxa. Do not leave the hosted project's Site URL set to
    `http://localhost:3000` for production.
 
-The initial migration creates businesses, team memberships, customers, invoices,
-invoice items, payments, and expenses. Every exposed table has row-level security.
+The migrations create businesses, team memberships and invitations, customer and
+product catalogs, invoices, invoice items, payments, and expenses. Every exposed table has row-level security.
 Invoice numbers are allocated atomically per business, so concurrent devices cannot
 both receive `001`. Invoice headers and items save in one transaction. Recording a
 payment is idempotent and is the only normal way to change an invoice to `paid`.
