@@ -26,7 +26,15 @@
       }
     },
     "plugins": [
-     "expo-web-browser"
-    ]
+     "expo-web-browser",
+    [
+    "expo-splash-screen",
+     {
+     "image": "./assets/images/splash.png",
+     "resizeMode": "contain",
+     "backgroundColor": "#160044"
+     }
+    ] 
+   ]
   }
 }
