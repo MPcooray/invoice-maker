@@ -299,7 +299,10 @@ function AppContent() {
   if (!isSupabaseConfigured) return <SafeAreaView style={s.center}><Ionicons name="cloud-offline-outline" size={44} color="#7254E8" /><Text style={s.title}>Cloud setup required</Text><Text style={[s.body, { textAlign: 'center' }]}>Add the Supabase project URL and publishable key to the app environment, then restart Expo.</Text></SafeAreaView>;
   if (passwordRecovery) return <PasswordRecoveryScreen onFinished={() => { setPasswordRecovery(false); setSession(null); setCloudReady(false); setSyncState('Offline'); }} />;
   if (!session) return <AuthScreen />;
-  if (!cloudReady) return <SafeAreaView style={s.center}><Ionicons name="cloud-offline-outline" size={44} color="#7254E8" /><Text style={s.title}>Could not open cloud data</Text><Text style={[s.body, { textAlign: 'center' }]}>{cloudError || 'Connecting securely to Supabase…'}</Text>{cloudError ? <><Button title="Retry sync" onPress={() => void connectCloud()} /><Button secondary title="Sign out" onPress={() => void requireSupabase().auth.signOut()} /></> : <ActivityIndicator color="#7254E8" />}</SafeAreaView>;
+  if (!cloudReady) {
+    if (!cloudError) return null;
+    return <SafeAreaView style={s.center}><Ionicons name="cloud-offline-outline" size={44} color="#7254E8" /><Text style={s.title}>Could not open cloud data</Text><Text style={[s.body, { textAlign: 'center' }]}>{cloudError}</Text><Button title="Retry sync" onPress={() => void connectCloud()} /><Button secondary title="Sign out" onPress={() => void requireSupabase().auth.signOut()} /></SafeAreaView>;
+  }
 
   return <SafeAreaView style={s.safe} edges={['top', 'left', 'right']}><StatusBar style="dark" />
     <View style={s.header}><View><Text style={s.eyebrow}>{tab === 'Home' ? today() : 'INVOXA'}</Text><Text style={s.title}>{tab === 'Home' ? 'Your business, at a glance' : tab}</Text></View></View>
