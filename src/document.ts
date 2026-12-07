@@ -83,7 +83,7 @@ function closing(invoice: Invoice, e: Escape, cash: Cash) {
   const receipt = invoice.status === 'Paid'
     ? `<section class="receipt"><div class="paid-seal">PAID</div><div class="receipt-info">${invoice.payment ? `<p>Payment received: ${cash(invoice.payment.amount)}</p><p>Date: ${e(invoice.payment.date)} · ${e(invoice.payment.method)}</p>${invoice.payment.reference ? `<p>Reference: ${e(invoice.payment.reference)}</p>` : ''}` : '<p>Paid in full · Payment date not recorded</p>'}</div></section>`
     : '';
-  return `${payment}${notes}${receipt}<footer>Created with Invoxa · Thank you for your business.</footer>`;
+  return `${payment}${notes}${receipt}<footer>Created with InvoiceFlow · Thank you for your business.</footer>`;
 }
 
 function css(accent: string) {

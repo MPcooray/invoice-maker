@@ -23,7 +23,7 @@ cache. Do not put a secret key or legacy `service_role` key in the mobile app.
    testing in Expo Go, also add `exp://**`; remove that wildcard before release.
    The app includes the correct development or installed-app redirect in signup
    and resend requests, then securely creates the session when the confirmation
-   link opens Invoxa. Do not leave the hosted project's Site URL set to
+   link opens InvoiceFlow. Do not leave the hosted project's Site URL set to
    `http://localhost:3000` for production.
 
 ## Google sign-in
@@ -47,7 +47,7 @@ system-browser session. To activate it:
    only while testing with Expo Go and should be removed before release.
 
 Google sign-in identifies an account by its verified identity. Using a
-different Google email creates a different Invoxa account and will not expose
+different Google email creates a different InvoiceFlow account and will not expose
 another account's businesses; share a business through Team invitations when
 two accounts need access.
 
