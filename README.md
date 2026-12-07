@@ -1,4 +1,4 @@
-# Invoxa
+# InvoiceFlow
 
 An account-based invoice maker built with Expo SDK 54, React Native, TypeScript and Supabase.
 
